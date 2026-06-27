@@ -31,9 +31,12 @@ jedyne źródło prawdy dla logiki podatkowej w tym projekcie.
      [neon.tech](https://neon.tech), albo lokalny Postgres w Dockerze:
      ```bash
      docker run -d --name vat-marza-dev-db -e POSTGRES_PASSWORD=devpassword \
-       -e POSTGRES_DB=vat_marza -p 127.0.0.1:5433:5432 postgres:16-alpine
+       -e POSTGRES_DB=vat_marza -p 127.0.0.1:5433:5432 \
+       -v vat-marza-pgdata:/var/lib/postgresql/data postgres:16-alpine
      ```
-     wtedy `DATABASE_URL="postgresql://postgres:devpassword@127.0.0.1:5433/vat_marza?schema=public"`.
+     Nazwany wolumen `vat-marza-pgdata` sprawia, że dane przeżywają restart i
+     ponowne utworzenie kontenera (`docker rm`). Wtedy
+     `DATABASE_URL="postgresql://postgres:devpassword@127.0.0.1:5433/vat_marza?schema=public"`.
    - `AUTH_SECRET` — losowy sekret min. 32 znaki, np. `openssl rand -base64 32`.
    - `APP_PASSWORD` — hasło, którym będziesz logować się do aplikacji.
 
