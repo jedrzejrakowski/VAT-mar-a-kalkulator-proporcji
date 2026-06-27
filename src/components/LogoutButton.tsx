@@ -1,10 +1,13 @@
+import { LogoutIcon } from "./icons";
+
 export function LogoutButton() {
   return (
     <form action="/logout" method="POST">
       <button
         type="submit"
-        className="rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100"
+        className="inline-flex items-center gap-1.5 border border-white/30 px-3 py-1 text-xs font-bold uppercase tracking-wide text-white hover:bg-white/10"
       >
+        <LogoutIcon />
         Wyloguj
       </button>
     </form>

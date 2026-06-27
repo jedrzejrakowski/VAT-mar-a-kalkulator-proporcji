@@ -1,9 +1,11 @@
 "use server";
 
+import Decimal from "decimal.js";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { eventFormSchema, type CostItemValues } from "@/lib/validation";
+import { roundMoney } from "@/lib/vatMargin";
+import { eventFormSchema, type CostItemValues, type SaleInvoiceValues } from "@/lib/validation";
 
 export interface EventFormState {
   success: boolean;
@@ -12,20 +14,34 @@ export interface EventFormState {
 
 function parseEventFormData(formData: FormData) {
   let costItems: unknown[] = [];
+  let saleInvoices: unknown[] = [];
   try {
     costItems = JSON.parse((formData.get("costItemsJson") as string | null) ?? "[]");
   } catch {
     costItems = [];
   }
+  try {
+    saleInvoices = JSON.parse((formData.get("saleInvoicesJson") as string | null) ?? "[]");
+  } catch {
+    saleInvoices = [];
+  }
 
   return eventFormSchema.safeParse({
     name: formData.get("name"),
-    client: formData.get("client"),
     eventDate: formData.get("eventDate"),
-    salePrice: formData.get("salePrice"),
     notes: formData.get("notes"),
+    saleInvoices,
     costItems,
   });
+}
+
+function toSaleInvoiceCreateInput(items: SaleInvoiceValues[]) {
+  return items.map((item) => ({
+    client: item.client,
+    invoiceNumber: item.invoiceNumber || null,
+    invoiceDate: new Date(item.invoiceDate),
+    amount: item.amount,
+  }));
 }
 
 function toCostItemCreateInput(items: CostItemValues[]) {
@@ -33,7 +49,14 @@ function toCostItemCreateInput(items: CostItemValues[]) {
     description: item.description,
     country: item.country || null,
     bucket: item.bucket,
-    amount: item.amount,
+    costType: item.costType,
+    documentNumber: item.documentNumber || null,
+    documentDate: new Date(item.documentDate),
+    currency: item.currency,
+    amountForeign: item.amountForeign,
+    exchangeRate: item.exchangeRate,
+    rateDate: item.rateDate ? new Date(item.rateDate) : null,
+    amount: roundMoney(new Decimal(item.amountForeign).times(item.exchangeRate)).toString(),
   }));
 }
 
@@ -47,10 +70,9 @@ export async function createEvent(_prevState: EventFormState, formData: FormData
   const event = await prisma.event.create({
     data: {
       name: data.name,
-      client: data.client || null,
       eventDate: new Date(data.eventDate),
-      salePrice: data.salePrice,
       notes: data.notes || null,
+      saleInvoices: { create: toSaleInvoiceCreateInput(data.saleInvoices) },
       costItems: { create: toCostItemCreateInput(data.costItems) },
     },
   });
@@ -72,14 +94,14 @@ export async function updateEvent(
   const data = parsed.data;
   await prisma.$transaction([
     prisma.costItem.deleteMany({ where: { eventId } }),
+    prisma.saleInvoice.deleteMany({ where: { eventId } }),
     prisma.event.update({
       where: { id: eventId },
       data: {
         name: data.name,
-        client: data.client || null,
         eventDate: new Date(data.eventDate),
-        salePrice: data.salePrice,
         notes: data.notes || null,
+        saleInvoices: { create: toSaleInvoiceCreateInput(data.saleInvoices) },
         costItems: { create: toCostItemCreateInput(data.costItems) },
       },
     }),

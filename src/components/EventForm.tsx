@@ -1,47 +1,59 @@
 "use client";
 
+import Decimal from "decimal.js";
 import { useActionState, useMemo, useRef, useState } from "react";
 import { createEvent, updateEvent, type EventFormState } from "@/actions/events";
-import { calculateVatMargin, parseAmountInput, toDisplay, type CostBucket } from "@/lib/vatMargin";
+import { calculateVatMargin, parseAmountInput, toDisplay } from "@/lib/vatMargin";
+import { buttonPrimary, buttonSecondary, errorText, input, label, panel, panelBody, panelHeader } from "@/lib/ui";
+import type { CostCurrency, CostType } from "@/lib/costTypes";
 import { CostItemRow, type CostItemRowState } from "./CostItemRow";
+import { SaleInvoiceRow, type SaleInvoiceRowState } from "./SaleInvoiceRow";
 import { MarginPreview } from "./MarginPreview";
 
 const initialState: EventFormState = { success: false };
 
-const inputClass =
-  "mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-400";
-const secondaryButtonClass =
-  "rounded border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100";
-
-function safeAmount(raw: string): string {
-  return parseAmountInput(raw)?.toString() ?? "0";
+function rowAmountPln(row: CostItemRowState): string {
+  const foreign = parseAmountInput(row.amountForeign);
+  const rate = parseAmountInput(row.exchangeRate);
+  if (!foreign || !rate) return "0";
+  return foreign.times(rate).toString();
 }
 
 export interface EventFormInitialData {
   name: string;
-  client: string;
   eventDate: string;
-  salePrice: string;
   notes: string;
-  costItems: { description: string; country: string; bucket: CostBucket; amount: string }[];
+  saleInvoices: { client: string; invoiceNumber: string; invoiceDate: string; amount: string }[];
+  costItems: {
+    description: string;
+    country: string;
+    bucket: CostItemRowState["bucket"];
+    costType: CostType;
+    documentNumber: string;
+    documentDate: string;
+    currency: CostCurrency;
+    amountForeign: string;
+    exchangeRate: string;
+    rateDate: string;
+  }[];
 }
 
 function Field({
-  label,
+  fieldLabel,
   error,
   children,
   className,
 }: {
-  label: string;
+  fieldLabel: string;
   error?: string;
   children: React.ReactNode;
   className?: string;
 }) {
   return (
     <div className={className}>
-      <label className="block text-sm font-medium text-slate-700">{label}</label>
+      <label className={label}>{fieldLabel}</label>
       {children}
-      {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+      {error && <p className={errorText}>{error}</p>}
     </div>
   );
 }
@@ -59,20 +71,56 @@ export function EventForm({
   const [state, formAction, isPending] = useActionState(action, initialState);
 
   const [name, setName] = useState(initialData?.name ?? "");
-  const [client, setClient] = useState(initialData?.client ?? "");
   const [eventDate, setEventDate] = useState(initialData?.eventDate ?? "");
-  const [salePrice, setSalePrice] = useState(initialData?.salePrice ?? "");
   const [notes, setNotes] = useState(initialData?.notes ?? "");
+
+  const [invoiceRows, setInvoiceRows] = useState<SaleInvoiceRowState[]>(() =>
+    (initialData?.saleInvoices ?? []).map((item, index) => ({ key: `init-inv-${index}`, ...item })),
+  );
+  const nextNewInvoiceRowId = useRef(0);
 
   const [rows, setRows] = useState<CostItemRowState[]>(() =>
     (initialData?.costItems ?? []).map((item, index) => ({ key: `init-${index}`, ...item })),
   );
   const nextNewRowId = useRef(0);
 
-  function addRow(bucket: CostBucket) {
+  function addInvoiceRow() {
+    setInvoiceRows((prev) => [
+      ...prev,
+      {
+        key: `new-inv-${nextNewInvoiceRowId.current++}`,
+        client: "",
+        invoiceNumber: "",
+        invoiceDate: eventDate,
+        amount: "",
+      },
+    ]);
+  }
+
+  function removeInvoiceRow(key: string) {
+    setInvoiceRows((prev) => prev.filter((row) => row.key !== key));
+  }
+
+  function updateInvoiceRow(key: string, patch: Partial<SaleInvoiceRowState>) {
+    setInvoiceRows((prev) => prev.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  }
+
+  function addRow(bucket: CostItemRowState["bucket"]) {
     setRows((prev) => [
       ...prev,
-      { key: `new-${nextNewRowId.current++}`, description: "", country: "", bucket, amount: "" },
+      {
+        key: `new-${nextNewRowId.current++}`,
+        description: "",
+        country: "",
+        bucket,
+        costType: "OTHER",
+        documentNumber: "",
+        documentDate: eventDate,
+        currency: "PLN",
+        amountForeign: "",
+        exchangeRate: "1",
+        rateDate: "",
+      },
     ]);
   }
 
@@ -84,115 +132,133 @@ export function EventForm({
     setRows((prev) => prev.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   }
 
-  const result = useMemo(
-    () =>
-      calculateVatMargin({
-        salePrice: safeAmount(salePrice),
-        costItems: rows.map((row) => ({ amount: safeAmount(row.amount), bucket: row.bucket })),
-      }),
-    [salePrice, rows],
-  );
+  const result = useMemo(() => {
+    const totalSalePrice = invoiceRows
+      .reduce((sum, invoice) => sum.plus(parseAmountInput(invoice.amount) ?? new Decimal(0)), new Decimal(0))
+      .toString();
+    return calculateVatMargin({
+      salePrice: totalSalePrice,
+      costItems: rows.map((row) => ({ amount: rowAmountPln(row), bucket: row.bucket })),
+    });
+  }, [invoiceRows, rows]);
+
+  const saleInvoicesPayload = invoiceRows.map((row) => ({
+    client: row.client,
+    invoiceNumber: row.invoiceNumber,
+    invoiceDate: row.invoiceDate,
+    amount: row.amount,
+  }));
 
   const costItemsPayload = rows.map((row) => ({
     description: row.description,
     country: row.country,
     bucket: row.bucket,
-    amount: row.amount,
+    costType: row.costType,
+    documentNumber: row.documentNumber,
+    documentDate: row.documentDate,
+    currency: row.currency,
+    amountForeign: row.amountForeign,
+    exchangeRate: row.exchangeRate,
+    rateDate: row.rateDate,
   }));
 
   return (
-    <form action={formAction} className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+    <form action={formAction} className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+      <input type="hidden" name="saleInvoicesJson" value={JSON.stringify(saleInvoicesPayload)} />
       <input type="hidden" name="costItemsJson" value={JSON.stringify(costItemsPayload)} />
 
-      <div className="space-y-4 lg:col-span-2">
-        <div className="rounded-lg border border-slate-200 bg-white p-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Nazwa imprezy" error={state.errors?.name?.[0]}>
-              <input
-                name="name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-                className={inputClass}
-              />
-            </Field>
-            <Field label="Klient" error={state.errors?.client?.[0]}>
-              <input
-                name="client"
-                value={client}
-                onChange={(e) => setClient(e.target.value)}
-                className={inputClass}
-              />
-            </Field>
-            <Field label="Data imprezy" error={state.errors?.eventDate?.[0]}>
-              <input
-                type="date"
-                name="eventDate"
-                value={eventDate}
-                onChange={(e) => setEventDate(e.target.value)}
-                required
-                className={inputClass}
-              />
-            </Field>
-            <Field label="Cena sprzedaży (brutto)" error={state.errors?.salePrice?.[0]}>
-              <input
-                name="salePrice"
-                value={salePrice}
-                onChange={(e) => setSalePrice(e.target.value)}
-                required
-                inputMode="decimal"
-                placeholder="np. 10000,00"
-                className={inputClass}
+      <div className="space-y-3 lg:col-span-2">
+        <div className={panel}>
+          <div className={panelHeader}>Dane podstawowe</div>
+          <div className={panelBody}>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field fieldLabel="Nazwa imprezy" error={state.errors?.name?.[0]}>
+                <input
+                  name="name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                  className={input}
+                />
+              </Field>
+              <Field fieldLabel="Data imprezy" error={state.errors?.eventDate?.[0]}>
+                <input
+                  type="date"
+                  name="eventDate"
+                  value={eventDate}
+                  onChange={(e) => setEventDate(e.target.value)}
+                  required
+                  className={input}
+                />
+              </Field>
+            </div>
+            <Field fieldLabel="Notatki" error={state.errors?.notes?.[0]} className="mt-3">
+              <textarea
+                name="notes"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                rows={2}
+                className={input}
               />
             </Field>
           </div>
-          <Field label="Notatki" error={state.errors?.notes?.[0]} className="mt-4">
-            <textarea
-              name="notes"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              rows={2}
-              className={inputClass}
-            />
-          </Field>
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-white p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
-              Koszty bezpośrednie
-            </h2>
+        <div className={panel}>
+          <div className={`${panelHeader} flex items-center justify-between`}>
+            <span>Faktury sprzedaży</span>
+            <button type="button" onClick={addInvoiceRow} className={buttonSecondary}>
+              + Faktura sprzedaży
+            </button>
+          </div>
+          <div className={panelBody}>
+            {invoiceRows.length === 0 && (
+              <p className="text-sm text-app-text-muted">Brak faktur — dodaj co najmniej jedną.</p>
+            )}
+            <div className="space-y-2">
+              {invoiceRows.map((row) => (
+                <SaleInvoiceRow
+                  key={row.key}
+                  row={row}
+                  onChange={(patch) => updateInvoiceRow(row.key, patch)}
+                  onRemove={() => removeInvoiceRow(row.key)}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className={panel}>
+          <div className={`${panelHeader} flex items-center justify-between`}>
+            <span>Koszty bezpośrednie</span>
             <div className="flex gap-2">
-              <button type="button" onClick={() => addRow("EU")} className={secondaryButtonClass}>
+              <button type="button" onClick={() => addRow("EU")} className={buttonSecondary}>
                 + Koszt w UE
               </button>
-              <button type="button" onClick={() => addRow("NON_EU")} className={secondaryButtonClass}>
+              <button type="button" onClick={() => addRow("NON_EU")} className={buttonSecondary}>
                 + Koszt poza UE
               </button>
             </div>
           </div>
+          <div className={panelBody}>
+            {rows.length === 0 && (
+              <p className="text-sm text-app-text-muted">Brak pozycji — dodaj co najmniej jeden koszt.</p>
+            )}
 
-          {rows.length === 0 && (
-            <p className="text-sm text-slate-500">Brak pozycji — dodaj co najmniej jeden koszt.</p>
-          )}
-
-          <div className="space-y-2">
-            {rows.map((row) => (
-              <CostItemRow
-                key={row.key}
-                row={row}
-                onChange={(patch) => updateRow(row.key, patch)}
-                onRemove={() => removeRow(row.key)}
-              />
-            ))}
+            <div className="space-y-2">
+              {rows.map((row) => (
+                <CostItemRow
+                  key={row.key}
+                  row={row}
+                  onChange={(patch) => updateRow(row.key, patch)}
+                  onRemove={() => removeRow(row.key)}
+                />
+              ))}
+            </div>
           </div>
         </div>
 
-        <button
-          type="submit"
-          disabled={isPending}
-          className="rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-        >
+        <button type="submit" disabled={isPending} className={buttonPrimary}>
           {isPending ? "Zapisywanie…" : mode === "create" ? "Zapisz imprezę" : "Zapisz zmiany"}
         </button>
       </div>

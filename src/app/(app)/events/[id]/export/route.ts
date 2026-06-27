@@ -4,21 +4,34 @@ import { buildEventCsv } from "@/lib/csv";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const event = await prisma.event.findUnique({ where: { id }, include: { costItems: true } });
+  const event = await prisma.event.findUnique({
+    where: { id },
+    include: { costItems: true, saleInvoices: true },
+  });
   if (!event) {
     return new NextResponse("Nie znaleziono imprezy", { status: 404 });
   }
 
   const csv = buildEventCsv({
     name: event.name,
-    client: event.client,
     eventDate: event.eventDate,
-    salePrice: event.salePrice.toString(),
     notes: event.notes,
+    saleInvoices: event.saleInvoices.map((invoice) => ({
+      client: invoice.client,
+      invoiceNumber: invoice.invoiceNumber,
+      invoiceDate: invoice.invoiceDate,
+      amount: invoice.amount.toString(),
+    })),
     costItems: event.costItems.map((item) => ({
       description: item.description,
       country: item.country,
       bucket: item.bucket,
+      costType: item.costType,
+      documentNumber: item.documentNumber,
+      documentDate: item.documentDate,
+      currency: item.currency,
+      amountForeign: item.amountForeign.toString(),
+      exchangeRate: item.exchangeRate.toString(),
       amount: item.amount.toString(),
     })),
   });

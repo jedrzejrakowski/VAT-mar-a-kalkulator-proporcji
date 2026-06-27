@@ -1,19 +1,23 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { EventsTable } from "@/components/EventsTable";
+import { buttonPrimary, buttonSecondary } from "@/lib/ui";
+import { DownloadIcon, PlusIcon } from "@/components/icons";
 
 export default async function DashboardPage() {
   const events = await prisma.event.findMany({
-    include: { costItems: true },
+    include: { costItems: true, saleInvoices: true },
     orderBy: { eventDate: "desc" },
   });
 
   const rows = events.map((event) => ({
     id: event.id,
     name: event.name,
-    client: event.client,
     eventDate: event.eventDate,
-    salePrice: event.salePrice.toString(),
+    saleInvoices: event.saleInvoices.map((invoice) => ({
+      client: invoice.client,
+      amount: invoice.amount.toString(),
+    })),
     costItems: event.costItems.map((item) => ({
       amount: item.amount.toString(),
       bucket: item.bucket,
@@ -21,20 +25,16 @@ export default async function DashboardPage() {
   }));
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">Imprezy</h1>
+    <div className="space-y-3">
+      <div className="flex items-center justify-between border border-app-border bg-app-row-alt px-3 py-2">
+        <h1 className="text-sm font-bold uppercase tracking-wide text-app-text">Imprezy</h1>
         <div className="flex gap-2">
-          <Link
-            href="/dashboard/export"
-            className="rounded border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-100"
-          >
+          <Link href="/dashboard/export" className={buttonSecondary}>
+            <DownloadIcon />
             Eksport CSV
           </Link>
-          <Link
-            href="/events/new"
-            className="rounded bg-slate-900 px-3 py-2 text-sm font-medium text-white"
-          >
+          <Link href="/events/new" className={buttonPrimary}>
+            <PlusIcon />
             Nowa impreza
           </Link>
         </div>

@@ -1,4 +1,6 @@
+import Decimal from "decimal.js";
 import { calculateVatMargin, formatPLN, toDisplay, type CostBucket } from "@/lib/vatMargin";
+import { COST_TYPE_LABELS, type CostCurrency, type CostType } from "@/lib/costTypes";
 
 const BOM = String.fromCharCode(0xfeff);
 const DELIMITER = ";";
@@ -13,35 +15,87 @@ function csvRow(fields: string[]): string {
   return `${fields.map(csvField).join(DELIMITER)}\r\n`;
 }
 
-export interface EventForCsv {
-  name: string;
-  client: string | null;
-  eventDate: Date;
-  salePrice: string;
-  notes: string | null;
-  costItems: { description: string; country: string | null; bucket: CostBucket; amount: string }[];
+function sumAmounts(amounts: string[]): string {
+  return amounts.reduce((sum, amount) => sum.plus(new Decimal(amount)), new Decimal(0)).toString();
 }
 
-/** CSV jednej imprezy: dane podstawowe, lista kosztów, pełne rozliczenie VAT marża. */
+export interface SaleInvoiceForCsv {
+  client: string;
+  invoiceNumber: string | null;
+  invoiceDate: Date;
+  amount: string;
+}
+
+export interface CostItemForCsv {
+  description: string;
+  country: string | null;
+  bucket: CostBucket;
+  costType: CostType;
+  documentNumber: string | null;
+  documentDate: Date;
+  currency: CostCurrency;
+  amountForeign: string;
+  exchangeRate: string;
+  amount: string;
+}
+
+export interface EventForCsv {
+  name: string;
+  eventDate: Date;
+  notes: string | null;
+  saleInvoices: SaleInvoiceForCsv[];
+  costItems: CostItemForCsv[];
+}
+
+/** CSV jednej imprezy: faktury sprzedaży, lista kosztów, pełne rozliczenie VAT marża. */
 export function buildEventCsv(event: EventForCsv): string {
-  const display = toDisplay(calculateVatMargin({ salePrice: event.salePrice, costItems: event.costItems }));
+  const salePrice = sumAmounts(event.saleInvoices.map((invoice) => invoice.amount));
+  const display = toDisplay(calculateVatMargin({ salePrice, costItems: event.costItems }));
 
   const lines: string[] = [
     csvRow(["Impreza", event.name]),
-    ...(event.client ? [csvRow(["Klient", event.client])] : []),
     csvRow(["Data imprezy", dateFormatter.format(event.eventDate)]),
-    csvRow(["Cena sprzedaży (brutto)", formatPLN(event.salePrice)]),
     csvRow([]),
-    csvRow(["Opis kosztu", "Kraj", "Koszyk VAT", "Kwota"]),
+    csvRow(["Faktury sprzedaży"]),
+    csvRow(["Klient", "Nr faktury", "Data faktury", "Kwota"]),
+    ...event.saleInvoices.map((invoice) =>
+      csvRow([
+        invoice.client,
+        invoice.invoiceNumber ?? "",
+        dateFormatter.format(invoice.invoiceDate),
+        formatPLN(invoice.amount),
+      ]),
+    ),
+    csvRow([]),
+    csvRow(["Koszty bezpośrednie"]),
+    csvRow([
+      "Opis kosztu",
+      "Kraj",
+      "Rodzaj kosztu",
+      "Nr dokumentu",
+      "Data dokumentu",
+      "Koszyk VAT",
+      "Kwota w walucie",
+      "Waluta",
+      "Kurs",
+      "Kwota PLN",
+    ]),
     ...event.costItems.map((item) =>
       csvRow([
         item.description,
         item.country ?? "",
+        COST_TYPE_LABELS[item.costType],
+        item.documentNumber ?? "",
+        dateFormatter.format(item.documentDate),
         item.bucket === "EU" ? "UE (23%)" : "poza UE (0%)",
+        formatPLN(item.amountForeign),
+        item.currency,
+        item.currency === "PLN" ? "" : item.exchangeRate,
         formatPLN(item.amount),
       ]),
     ),
     csvRow([]),
+    csvRow(["Suma faktur sprzedaży", display.salePrice]),
     csvRow(["Suma kosztów bezpośrednich", display.totalCosts]),
     csvRow(["— w tym poza UE", display.nonEuCosts]),
     csvRow(["— w tym UE", display.euCosts]),
@@ -61,7 +115,7 @@ export function buildEventsListCsv(events: EventForCsv[]): string {
   const lines: string[] = [
     csvRow([
       "Nazwa",
-      "Klient",
+      "Klienci",
       "Data",
       "Cena sprzedaży",
       "Suma kosztów",
@@ -72,13 +126,15 @@ export function buildEventsListCsv(events: EventForCsv[]): string {
   ];
 
   for (const event of events) {
-    const display = toDisplay(calculateVatMargin({ salePrice: event.salePrice, costItems: event.costItems }));
+    const salePrice = sumAmounts(event.saleInvoices.map((invoice) => invoice.amount));
+    const display = toDisplay(calculateVatMargin({ salePrice, costItems: event.costItems }));
+    const clients = [...new Set(event.saleInvoices.map((invoice) => invoice.client))].join(", ");
     lines.push(
       csvRow([
         event.name,
-        event.client ?? "",
+        clients,
         dateFormatter.format(event.eventDate),
-        formatPLN(event.salePrice),
+        formatPLN(salePrice),
         display.totalCosts,
         display.nonEuProportionPct,
         display.totalNetMargin,
