@@ -1,63 +1,73 @@
+import Decimal from "decimal.js";
 import Link from "next/link";
 import { calculateVatMargin, formatPLN, toDisplay, type CostBucket } from "@/lib/vatMargin";
+import { numeric, table, tableCell, tableHead, tableHeadCell, tableRowAlt } from "@/lib/ui";
 
 export interface EventRow {
   id: string;
   name: string;
-  client: string | null;
   eventDate: Date;
-  salePrice: string;
+  saleInvoices: { client: string; amount: string }[];
   costItems: { amount: string; bucket: CostBucket }[];
 }
 
 const dateFormatter = new Intl.DateTimeFormat("pl-PL");
 
+function sumAmounts(amounts: string[]): string {
+  return amounts.reduce((sum, amount) => sum.plus(new Decimal(amount)), new Decimal(0)).toString();
+}
+
 export function EventsTable({ events }: { events: EventRow[] }) {
   if (events.length === 0) {
     return (
-      <p className="text-sm text-slate-500">
+      <p className="border border-app-border bg-white px-3 py-2 text-sm text-app-text-muted">
         Brak rozliczonych imprez. Dodaj pierwszą, klikając „Nowa impreza”.
       </p>
     );
   }
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-      <table className="w-full text-left text-sm">
-        <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
+    <div className="overflow-x-auto">
+      <table className={table}>
+        <thead className={tableHead}>
           <tr>
-            <th className="px-4 py-3">Nazwa</th>
-            <th className="px-4 py-3">Klient</th>
-            <th className="px-4 py-3">Data</th>
-            <th className="px-4 py-3">Cena sprzedaży</th>
-            <th className="px-4 py-3">Proporcja poza UE</th>
-            <th className="px-4 py-3">Marża netto</th>
-            <th className="px-4 py-3">VAT należny</th>
+            <th className={tableHeadCell}>Nazwa</th>
+            <th className={tableHeadCell}>Klienci</th>
+            <th className={tableHeadCell}>Data</th>
+            <th className={`${tableHeadCell} text-right`}>Cena sprzedaży</th>
+            <th className={`${tableHeadCell} text-right`}>Proporcja poza UE</th>
+            <th className={`${tableHeadCell} text-right`}>Marża netto</th>
+            <th className={`${tableHeadCell} text-right`}>VAT należny</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
-          {events.map((event) => {
-            const result = toDisplay(
-              calculateVatMargin({ salePrice: event.salePrice, costItems: event.costItems }),
-            );
+        <tbody>
+          {events.map((event, index) => {
+            const salePrice = sumAmounts(event.saleInvoices.map((invoice) => invoice.amount));
+            const result = toDisplay(calculateVatMargin({ salePrice, costItems: event.costItems }));
+            const clients = [...new Set(event.saleInvoices.map((invoice) => invoice.client))].join(", ");
+            const rowClass = result.isNegativeMargin
+              ? "bg-app-danger-bg"
+              : index % 2 === 1
+                ? tableRowAlt
+                : undefined;
             return (
-              <tr key={event.id} className={result.isNegativeMargin ? "bg-red-50" : undefined}>
-                <td className="px-4 py-3 font-medium text-slate-900">
+              <tr key={event.id} className={rowClass}>
+                <td className={`${tableCell} font-semibold text-app-text`}>
                   <Link href={`/events/${event.id}`} className="hover:underline">
                     {event.name}
                   </Link>
                   {result.isNegativeMargin && (
-                    <span className="ml-2 rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-700">
+                    <span className="ml-2 border border-app-danger px-1 py-0.5 text-[10px] font-bold uppercase text-app-danger">
                       strata
                     </span>
                   )}
                 </td>
-                <td className="px-4 py-3 text-slate-600">{event.client || "—"}</td>
-                <td className="px-4 py-3 text-slate-600">{dateFormatter.format(event.eventDate)}</td>
-                <td className="px-4 py-3">{formatPLN(event.salePrice)} zł</td>
-                <td className="px-4 py-3">{result.nonEuProportionPct}</td>
-                <td className="px-4 py-3">{result.totalNetMargin} zł</td>
-                <td className="px-4 py-3">{result.vatDue} zł</td>
+                <td className={`${tableCell} text-app-text-muted`}>{clients || "—"}</td>
+                <td className={`${tableCell} text-app-text-muted`}>{dateFormatter.format(event.eventDate)}</td>
+                <td className={`${tableCell} ${numeric}`}>{formatPLN(salePrice)} zł</td>
+                <td className={`${tableCell} ${numeric}`}>{result.nonEuProportionPct}</td>
+                <td className={`${tableCell} ${numeric}`}>{result.totalNetMargin} zł</td>
+                <td className={`${tableCell} ${numeric}`}>{result.vatDue} zł</td>
               </tr>
             );
           })}

@@ -1,6 +1,8 @@
 "use client";
 
 import { deleteEvent } from "@/actions/events";
+import { buttonDanger } from "@/lib/ui";
+import { TrashIcon } from "./icons";
 
 export function DeleteEventButton({ eventId }: { eventId: string }) {
   return (
@@ -12,10 +14,8 @@ export function DeleteEventButton({ eventId }: { eventId: string }) {
         }
       }}
     >
-      <button
-        type="submit"
-        className="rounded border border-red-300 px-3 py-2 text-sm text-red-700 hover:bg-red-50"
-      >
+      <button type="submit" className={buttonDanger}>
+        <TrashIcon />
         Usuń
       </button>
     </form>

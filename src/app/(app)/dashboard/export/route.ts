@@ -4,21 +4,31 @@ import { buildEventsListCsv } from "@/lib/csv";
 
 export async function GET() {
   const events = await prisma.event.findMany({
-    include: { costItems: true },
+    include: { costItems: true, saleInvoices: true },
     orderBy: { eventDate: "desc" },
   });
 
   const csv = buildEventsListCsv(
     events.map((event) => ({
       name: event.name,
-      client: event.client,
       eventDate: event.eventDate,
-      salePrice: event.salePrice.toString(),
       notes: event.notes,
+      saleInvoices: event.saleInvoices.map((invoice) => ({
+        client: invoice.client,
+        invoiceNumber: invoice.invoiceNumber,
+        invoiceDate: invoice.invoiceDate,
+        amount: invoice.amount.toString(),
+      })),
       costItems: event.costItems.map((item) => ({
         description: item.description,
         country: item.country,
         bucket: item.bucket,
+        costType: item.costType,
+        documentNumber: item.documentNumber,
+        documentDate: item.documentDate,
+        currency: item.currency,
+        amountForeign: item.amountForeign.toString(),
+        exchangeRate: item.exchangeRate.toString(),
         amount: item.amount.toString(),
       })),
     })),

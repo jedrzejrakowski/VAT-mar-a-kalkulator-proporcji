@@ -22,6 +22,8 @@ export interface VatMarginInput {
 }
 
 export interface VatMarginResult {
+  /** Suma faktur sprzedaży (cena sprzedaży brutto) — przekazana na wejściu, zwrócona też na wyjściu dla wygody UI. */
+  salePrice: Decimal;
   totalCosts: Decimal;
   nonEuCosts: Decimal;
   euCosts: Decimal;
@@ -45,8 +47,9 @@ export interface VatMarginResult {
 export const VAT_RATE = 23;
 const MONEY_DECIMAL_PLACES = 2;
 
-function round2(value: Decimal): Decimal {
-  return value.toDecimalPlaces(MONEY_DECIMAL_PLACES, Decimal.ROUND_HALF_UP);
+/** Zaokrąglanie kwot pieniężnych do 2 miejsc (bankers'/half-up) — używane też poza tym modułem przy przeliczeniach walutowych. */
+export function roundMoney(value: Decimal.Value): Decimal {
+  return new D(value).toDecimalPlaces(MONEY_DECIMAL_PLACES, Decimal.ROUND_HALF_UP);
 }
 
 function sumByBucket(costItems: CostItemInput[], bucket: CostBucket): Decimal {
@@ -80,15 +83,16 @@ export function calculateVatMargin(input: VatMarginInput): VatMarginResult {
 
   const nonEuProportion = totalCosts.isZero() ? new D(0) : nonEuCosts.div(totalCosts);
 
-  const nonEuMargin = round2(grossMargin.times(nonEuProportion));
+  const nonEuMargin = roundMoney(grossMargin.times(nonEuProportion));
   const euMarginGross = grossMargin.minus(nonEuMargin);
 
-  const vatDue = round2(euMarginGross.times(VAT_RATE).div(100 + VAT_RATE));
+  const vatDue = roundMoney(euMarginGross.times(VAT_RATE).div(100 + VAT_RATE));
   const euMarginNet = euMarginGross.minus(vatDue);
 
   const totalNetMargin = nonEuMargin.plus(euMarginNet);
 
   return {
+    salePrice,
     totalCosts,
     nonEuCosts,
     euCosts,
@@ -117,11 +121,12 @@ export function parseAmountInput(raw: string): Decimal | null {
 
 /** Formatuje kwotę do wyświetlenia w UI/CSV w polskim formacie, np. "1234,56". */
 export function formatPLN(value: Decimal.Value): string {
-  return round2(new D(value)).toFixed(MONEY_DECIMAL_PLACES).replace(".", ",");
+  return roundMoney(value).toFixed(MONEY_DECIMAL_PLACES).replace(".", ",");
 }
 
 /** Wynik rozliczenia sformatowany do prostych stringów — bezpieczny jako props między Server/Client Component. */
 export interface VatMarginDisplay {
+  salePrice: string;
   totalCosts: string;
   nonEuCosts: string;
   euCosts: string;
@@ -137,6 +142,7 @@ export interface VatMarginDisplay {
 
 export function toDisplay(result: VatMarginResult): VatMarginDisplay {
   return {
+    salePrice: formatPLN(result.salePrice),
     totalCosts: formatPLN(result.totalCosts),
     nonEuCosts: formatPLN(result.nonEuCosts),
     euCosts: formatPLN(result.euCosts),

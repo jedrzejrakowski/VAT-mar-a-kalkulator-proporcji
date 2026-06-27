@@ -3,14 +3,17 @@ import { LogoutButton } from "@/components/LogoutButton";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div>
-      <header className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-4">
-        <Link href="/dashboard" className="text-base font-semibold text-slate-900">
-          Kalkulator VAT marża
+    <div className="min-h-screen">
+      <header className="flex items-center justify-between border-b border-app-border bg-app-header px-4 py-2.5">
+        <Link href="/dashboard" className="text-sm font-bold tracking-wide text-white">
+          KALKULATOR VAT MARŻA
         </Link>
         <LogoutButton />
       </header>
-      <div className="px-6 py-6">{children}</div>
+      <div className="border-b border-app-border bg-app-header-light px-4 py-1 text-[11px] text-white/70">
+        Rozliczenie VAT marża — imprezy turystyczne UE / poza UE
+      </div>
+      <div className="p-4">{children}</div>
     </div>
   );
 }

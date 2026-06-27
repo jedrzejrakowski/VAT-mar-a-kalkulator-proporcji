@@ -12,29 +12,64 @@ enum CostBucket {
   NON_EU
 }
 
+enum CostType {
+  TRANSPORT
+  ACCOMMODATION
+  MEALS
+  OTHER
+}
+
+enum Currency {
+  PLN
+  EUR
+  USD
+  GBP
+  CHF
+}
+
 model Event {
-  id        String     @id @default(cuid())
-  name      String
-  client    String?
-  eventDate DateTime   @db.Date
-  salePrice Decimal    @db.Decimal(12, 2)
-  notes     String?
-  costItems CostItem[]
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  id           String        @id @default(cuid())
+  name         String
+  eventDate    DateTime      @db.Date
+  notes        String?
+  costItems    CostItem[]
+  saleInvoices SaleInvoice[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
 
   @@index([eventDate])
 }
 
+model SaleInvoice {
+  id            String   @id @default(cuid())
+  eventId       String
+  event         Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  client        String
+  invoiceNumber String?
+  invoiceDate   DateTime @db.Date
+  amount        Decimal  @db.Decimal(12, 2)
+  createdAt     DateTime @default(now())
+
+  @@index([eventId])
+}
+
 model CostItem {
-  id          String     @id @default(cuid())
-  eventId     String
-  event       Event      @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  description String
-  country     String?
-  bucket      CostBucket
-  amount      Decimal    @db.Decimal(12, 2)
-  createdAt   DateTime   @default(now())
+  id             String     @id @default(cuid())
+  eventId        String
+  event          Event      @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  description    String
+  country        String?
+  bucket         CostBucket
+  costType       CostType
+  documentNumber String?
+  documentDate   DateTime   @db.Date
+  currency       Currency
+  amountForeign  Decimal    @db.Decimal(12, 2)
+  exchangeRate   Decimal    @db.Decimal(12, 6)
+  rateDate       DateTime?  @db.Date
+  /// Kwota w PLN = amountForeign * exchangeRate (zaokrąglone do 2 miejsc) — to pole zasila silnik VAT marża.
+  amount         Decimal    @db.Decimal(12, 2)
+  createdAt      DateTime   @default(now())
 
   @@index([eventId])
 }
